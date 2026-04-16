@@ -9,12 +9,21 @@ import dotenv from 'dotenv';
 import { v4 as uuidv4 } from 'uuid';
 import { SceneGenerator } from '../services/sceneGenerator';
 import { CharacterChat } from '../services/characterChat';
+import { createLogger } from '../utils/logger';
+import { errorHandler, catchAsync, AppError } from '../utils/errorHandler';
+import {
+  sanitizeBody,
+  validateSceneGeneration,
+  validateChatRequest,
+  validateVideoGeneration
+} from '../middleware/validation';
 
 // Load environment variables
 dotenv.config();
 
 const app: Express = express();
 const port = process.env.PORT || 3000;
+const logger = createLogger('API');
 
 // ============================================================================
 // MIDDLEWARE
@@ -25,33 +34,41 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // CORS configuration
-app.use(cors({
-  origin: process.env.NODE_ENV === 'production' 
-    ? ['https://histocy.app'] 
-    : ['http://localhost:3000', 'http://localhost:3001'],
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
+app.use(
+  cors({
+    origin:
+      process.env.NODE_ENV === 'production'
+        ? ['https://histocy.app']
+        : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+  })
+);
+
+// Request ID middleware
+app.use((req: Request, res: Response, next: NextFunction) => {
+  (req as any).id = uuidv4();
+  res.setHeader('X-Request-ID', (req as any).id);
+  next();
+});
 
 // Request logging middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const duration = Date.now() - start;
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} - ${res.statusCode} (${duration}ms)`);
+    logger.info(`${req.method} ${req.path}`, {
+      statusCode: res.statusCode,
+      duration: `${duration}ms`,
+      requestId: (req as any).id
+    });
   });
   next();
 });
 
-// Error handling middleware setup
-const handleError = (err: any, req: Request, res: Response, next: NextFunction) => {
-  console.error('[ERROR]', err.message, err.stack);
-  res.status(err.statusCode || 500).json({
-    error: err.message || 'Internal Server Error',
-    requestId: req.id || 'unknown'
-  });
-};
+// Sanitization middleware
+app.use(sanitizeBody);
 
 // ============================================================================
 // SERVICE INITIALIZATION
@@ -60,14 +77,9 @@ const handleError = (err: any, req: Request, res: Response, next: NextFunction) 
 const sceneGenerator = new SceneGenerator();
 const characterChat = new CharacterChat();
 
-// ============================================================================
-// REQUEST ID MIDDLEWARE
-// ============================================================================
-
-app.use((req: Request, res: Response, next: NextFunction) => {
-  (req as any).id = uuidv4();
-  res.setHeader('X-Request-ID', (req as any).id);
-  next();
+logger.info('Services initialized', {
+  sceneGenerator: 'Ready',
+  characterChat: 'Ready'
 });
 
 // ============================================================================
@@ -93,72 +105,65 @@ app.get('/health', (req: Request, res: Response) => {
 /**
  * POST /api/scenes/generate
  * Generate a historical scene from document text
- * 
- * Body:
- *   - documentText: string - The historical document/text to generate a scene from
- *   - title?: string - Optional scene title
- *   - tone?: string - Optional tone/style for the scene
  */
-app.post('/api/scenes/generate', async (req: Request, res: Response, next: NextFunction) => {
-  try {
+app.post(
+  '/api/scenes/generate',
+  validateSceneGeneration,
+  catchAsync(async (req: Request, res: Response) => {
     const { documentText, title, tone } = req.body;
-    
-    if (!documentText) {
-      return res.status(400).json({
-        error: 'documentText is required'
-      });
-    }
 
-    console.log(`[SCENE] Generating scene from document...`);
-    
+    logger.info('Generating scene', {
+      title: title || 'Untitled',
+      textLength: documentText.length,
+      requestId: (req as any).id
+    });
+
     const scene = await sceneGenerator.generateScene({
       text: documentText,
       title: title || 'Untitled Scene',
       tone: tone || 'dramatic'
     });
 
-    res.json({
+    logger.info('Scene generated successfully', {
+      sceneId: scene.id,
+      characterCount: scene.characters.length,
+      requestId: (req as any).id
+    });
+
+    res.status(201).json({
       success: true,
       scene,
       requestId: (req as any).id
     });
-  } catch (error) {
-    next(error);
-  }
-});
+  })
+);
 
 /**
  * POST /api/scenes/generate-video
  * Generate a Remotion video for a scene
- * 
- * Body:
- *   - sceneId: string - The scene ID to render
- *   - duration?: number - Optional video duration in seconds (default: 30)
  */
-app.post('/api/scenes/generate-video', async (req: Request, res: Response, next: NextFunction) => {
-  try {
+app.post(
+  '/api/scenes/generate-video',
+  validateVideoGeneration,
+  catchAsync(async (req: Request, res: Response) => {
     const { sceneId, duration } = req.body;
-    
-    if (!sceneId) {
-      return res.status(400).json({
-        error: 'sceneId is required'
-      });
-    }
 
-    console.log(`[VIDEO] Queuing video generation for scene: ${sceneId}`);
-    
+    logger.info('Queueing video generation', {
+      sceneId,
+      duration: duration || 30,
+      requestId: (req as any).id
+    });
+
     // In production, this would queue a background job
-    res.json({
+    res.status(202).json({
       success: true,
       message: 'Video generation queued',
       sceneId,
       estimatedDuration: `${duration || 30} seconds`,
       requestId: (req as any).id
     });
-  } catch (error) {
-    next(error);
-  }
-});
+  })
+);
 
 // ============================================================================
 // ROUTES - CHARACTER CHAT
@@ -167,25 +172,20 @@ app.post('/api/scenes/generate-video', async (req: Request, res: Response, next:
 /**
  * POST /api/chat
  * Chat with a character from a historical scene
- * 
- * Body:
- *   - sceneId: string - The scene ID
- *   - characterName: string - The character to chat with
- *   - message: string - User's message
- *   - conversationHistory?: Array - Previous messages for context
  */
-app.post('/api/chat', async (req: Request, res: Response, next: NextFunction) => {
-  try {
+app.post(
+  '/api/chat',
+  validateChatRequest,
+  catchAsync(async (req: Request, res: Response) => {
     const { sceneId, characterName, message, conversationHistory } = req.body;
-    
-    if (!sceneId || !characterName || !message) {
-      return res.status(400).json({
-        error: 'sceneId, characterName, and message are required'
-      });
-    }
 
-    console.log(`[CHAT] Message from user to ${characterName} in scene ${sceneId}`);
-    
+    logger.info('Processing chat message', {
+      sceneId,
+      characterName,
+      messageLength: message.length,
+      requestId: (req as any).id
+    });
+
     const response = await characterChat.chat({
       sceneId,
       characterName,
@@ -199,53 +199,112 @@ app.post('/api/chat', async (req: Request, res: Response, next: NextFunction) =>
       metadata: response.metadata,
       requestId: (req as any).id
     });
-  } catch (error) {
-    next(error);
-  }
-});
+  })
+);
 
 /**
  * POST /api/chat/stream
  * Stream character chat response (SSE)
  */
-app.post('/api/chat/stream', async (req: Request, res: Response, next: NextFunction) => {
-  try {
+app.post(
+  '/api/chat/stream',
+  validateChatRequest,
+  catchAsync(async (req: Request, res: Response) => {
     const { sceneId, characterName, message, conversationHistory } = req.body;
-    
-    if (!sceneId || !characterName || !message) {
-      return res.status(400).json({
-        error: 'sceneId, characterName, and message are required'
-      });
-    }
+
+    logger.info('Starting chat stream', {
+      sceneId,
+      characterName,
+      requestId: (req as any).id
+    });
 
     // Set SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
 
-    console.log(`[CHAT:STREAM] Streaming response for ${characterName}`);
-    
+    let chunkCount = 0;
+
     await characterChat.chatStream({
       sceneId,
       characterName,
       userMessage: message,
       conversationHistory: conversationHistory || [],
       onChunk: (chunk: string) => {
+        chunkCount++;
         res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
       },
       onComplete: (metadata: any) => {
+        logger.info('Chat stream completed', {
+          characterName,
+          chunksCount: chunkCount,
+          requestId: (req as any).id
+        });
         res.write(`data: ${JSON.stringify({ complete: true, metadata })}\n\n`);
         res.end();
       },
       onError: (error: string) => {
+        logger.warn('Chat stream error', {
+          error,
+          characterName,
+          requestId: (req as any).id
+        });
         res.write(`data: ${JSON.stringify({ error })}\n\n`);
         res.end();
       }
     });
-  } catch (error) {
-    next(error);
-  }
+  })
+);
+
+/**
+ * GET /api/chat/history/:sceneId/:characterName
+ * Get conversation history for a character
+ */
+app.get('/api/chat/history/:sceneId/:characterName', (req: Request, res: Response) => {
+  const { sceneId, characterName } = req.params;
+
+  logger.info('Fetching chat history', {
+    sceneId,
+    characterName,
+    requestId: (req as any).id
+  });
+
+  const history = characterChat.getHistory(sceneId, characterName);
+
+  res.json({
+    success: true,
+    sceneId,
+    characterName,
+    history,
+    messageCount: history.length,
+    requestId: (req as any).id
+  });
 });
+
+/**
+ * DELETE /api/chat/history/:sceneId/:characterName
+ * Clear conversation history
+ */
+app.delete(
+  '/api/chat/history/:sceneId/:characterName',
+  catchAsync(async (req: Request, res: Response) => {
+    const { sceneId, characterName } = req.params;
+
+    logger.info('Clearing chat history', {
+      sceneId,
+      characterName,
+      requestId: (req as any).id
+    });
+
+    characterChat.clearHistory(sceneId, characterName);
+
+    res.json({
+      success: true,
+      message: `History cleared for ${characterName}`,
+      requestId: (req as any).id
+    });
+  })
+);
 
 // ============================================================================
 // ROUTES - STATIC ASSETS
@@ -267,8 +326,11 @@ app.get('/', (req: Request, res: Response) => {
       sceneGeneration: 'POST /api/scenes/generate',
       videoGeneration: 'POST /api/scenes/generate-video',
       chat: 'POST /api/chat',
-      chatStream: 'POST /api/chat/stream'
+      chatStream: 'POST /api/chat/stream',
+      chatHistory: 'GET /api/chat/history/:sceneId/:characterName',
+      clearHistory: 'DELETE /api/chat/history/:sceneId/:characterName'
     },
+    documentation: 'https://github.com/TheWinterProgrammer/Histocy',
     requestId: (req as any).id
   });
 });
@@ -278,11 +340,20 @@ app.get('/', (req: Request, res: Response) => {
 // ============================================================================
 
 app.use((req: Request, res: Response) => {
-  res.status(404).json({
-    error: 'Not Found',
+  logger.warn('Not found', {
     path: req.path,
     method: req.method,
     requestId: (req as any).id
+  });
+
+  res.status(404).json({
+    error: {
+      code: 'NOT_FOUND',
+      message: 'Endpoint not found',
+      path: req.path,
+      method: req.method,
+      requestId: (req as any).id
+    }
   });
 });
 
@@ -290,14 +361,15 @@ app.use((req: Request, res: Response) => {
 // ERROR HANDLING
 // ============================================================================
 
-app.use(handleError);
+app.use(errorHandler);
 
 // ============================================================================
 // SERVER STARTUP
 // ============================================================================
 
 const server = app.listen(port, () => {
-  console.log(`
+  logger.info(
+    `
 ╔════════════════════════════════════════════════════════════╗
 ║           🎭 Histocy API Server Started 🎭                ║
 ║                                                            ║
@@ -307,22 +379,23 @@ const server = app.listen(port, () => {
 ║                                                            ║
 ║  Ready for scene generation & character chat ✨            ║
 ╚════════════════════════════════════════════════════════════╝
-  `);
+    `
+  );
 });
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
-  console.log('SIGTERM signal received: closing HTTP server');
+  logger.info('SIGTERM received: shutting down gracefully');
   server.close(() => {
-    console.log('HTTP server closed');
+    logger.info('HTTP server closed');
     process.exit(0);
   });
 });
 
 process.on('SIGINT', () => {
-  console.log('\nSIGINT signal received: closing HTTP server');
+  logger.info('SIGINT received: shutting down gracefully');
   server.close(() => {
-    console.log('HTTP server closed');
+    logger.info('HTTP server closed');
     process.exit(0);
   });
 });

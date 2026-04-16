@@ -1,304 +1,406 @@
-import React, { useState } from 'react';
-import { useCurrentFrame, interpolate, AbsoluteFill } from 'remotion';
-import './Dashboard.css';
+/**
+ * Dashboard Component
+ * UI for managing and viewing historical scenes
+ */
 
-interface Document {
-  id: string;
-  title: string;
-  date: string;
-  content: string;
-  uploadedAt: string;
+import React, { useState, useEffect } from 'react';
+import HistoricalScene from './HistoricalScene';
+import { Scene } from '../services/sceneGenerator';
+
+/**
+ * Props for Dashboard component
+ */
+export interface DashboardProps {
+  apiBaseUrl?: string;
 }
 
-interface Scene {
+/**
+ * Scene state type
+ */
+interface SceneState {
   id: string;
   title: string;
   description: string;
-  characters: string[];
-  particleEffects: string[];
-  videoUrl?: string;
-  status: 'generating' | 'ready' | 'failed';
+  characterCount: number;
+  createdAt: string;
 }
 
-export const HistocyDashboard: React.FC = () => {
-  const [documents, setDocuments] = useState<Document[]>([]);
-  const [scenes, setScenes] = useState<Scene[]>([]);
-  const [activeTab, setActiveTab] = useState<'documents' | 'scenes' | 'chat'>('documents');
-  const [selectedScene, setSelectedScene] = useState<Scene | null>(null);
+/**
+ * Dashboard Component
+ * Main UI for Histocy application
+ */
+export const Dashboard: React.FC<DashboardProps> = ({
+  apiBaseUrl = 'http://localhost:3000'
+}) => {
+  const [scenes, setScenes] = useState<SceneState[]>([]);
+  const [currentScene, setCurrentScene] = useState<Scene | null>(null);
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [documentText, setDocumentText] = useState('');
+  const [sceneTitle, setSceneTitle] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'create' | 'view' | 'chat'>('create');
 
-  const handleDocumentUpload = (file: File) => {
-    const newDoc: Document = {
-      id: `doc-${Date.now()}`,
-      title: file.name,
-      date: new Date().toISOString().split('T')[0],
-      content: '', // Would be read from file
-      uploadedAt: new Date().toISOString(),
-    };
-    setDocuments([...documents, newDoc]);
+  /**
+   * Generate a new scene
+   */
+  const handleGenerateScene = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/scenes/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentText,
+          title: sceneTitle || 'Untitled Scene',
+          tone: 'dramatic'
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to generate scene: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      setCurrentScene(data.scene);
+      setScenes(prev => [
+        ...prev,
+        {
+          id: data.scene.id,
+          title: data.scene.title,
+          description: data.scene.description.substring(0, 100),
+          characterCount: data.scene.characters.length,
+          createdAt: new Date().toISOString()
+        }
+      ]);
+      setDocumentText('');
+      setSceneTitle('');
+      setActiveTab('view');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unknown error');
+      console.error('Scene generation error:', err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const generateScene = async (docId: string) => {
-    const newScene: Scene = {
-      id: `scene-${Date.now()}`,
-      title: 'Generating...',
-      description: 'Scene generation in progress...',
-      characters: [],
-      particleEffects: ['particles', 'light_rays'],
-      status: 'generating',
-    };
-    setScenes([...scenes, newScene]);
+  /**
+   * Render scene creation form
+   */
+  const renderCreateTab = () => (
+    <div style={{ padding: '20px', maxWidth: 800 }}>
+      <h2>Create Historical Scene</h2>
+      <form onSubmit={handleGenerateScene}>
+        <div style={{ marginBottom: 20 }}>
+          <label style={{ display: 'block', marginBottom: 8, fontWeight: 'bold' }}>
+            Scene Title
+          </label>
+          <input
+            type="text"
+            value={sceneTitle}
+            onChange={e => setSceneTitle(e.target.value)}
+            placeholder="e.g., The Fall of Rome"
+            style={{
+              width: '100%',
+              padding: 10,
+              borderRadius: 4,
+              border: '1px solid #ddd',
+              boxSizing: 'border-box',
+              fontSize: 14
+            }}
+          />
+        </div>
 
-    // Call AI service to generate scene
-    // POST /api/scenes/generate with docId
+        <div style={{ marginBottom: 20 }}>
+          <label style={{ display: 'block', marginBottom: 8, fontWeight: 'bold' }}>
+            Historical Document or Description
+          </label>
+          <textarea
+            value={documentText}
+            onChange={e => setDocumentText(e.target.value)}
+            placeholder="Paste historical text, journal entries, or descriptions..."
+            style={{
+              width: '100%',
+              padding: 10,
+              borderRadius: 4,
+              border: '1px solid #ddd',
+              boxSizing: 'border-box',
+              fontSize: 14,
+              minHeight: 300,
+              fontFamily: 'monospace'
+            }}
+          />
+        </div>
+
+        {error && (
+          <div
+            style={{
+              background: '#ffebee',
+              color: '#c62828',
+              padding: 12,
+              borderRadius: 4,
+              marginBottom: 20,
+              fontSize: 14
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={isLoading || !documentText.trim()}
+          style={{
+            padding: '12px 24px',
+            background: isLoading ? '#ccc' : '#1976d2',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 4,
+            fontSize: 14,
+            fontWeight: 'bold',
+            cursor: isLoading ? 'not-allowed' : 'pointer',
+            transition: 'background 0.2s'
+          }}
+        >
+          {isLoading ? 'Generating Scene...' : 'Generate Scene'}
+        </button>
+      </form>
+    </div>
+  );
+
+  /**
+   * Render scene viewing area
+   */
+  const renderViewTab = () => (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {currentScene ? (
+        <>
+          <HistoricalScene
+            scene={currentScene}
+            onCharacterSelected={setSelectedCharacterId}
+          />
+          {selectedCharacterId && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 20,
+                right: 20,
+                background: 'rgba(0, 0, 0, 0.9)',
+                color: '#fff',
+                padding: 15,
+                borderRadius: 8,
+                maxWidth: 300,
+                fontFamily: 'system-ui'
+              }}
+            >
+              {currentScene.characters
+                .filter(c => c.id === selectedCharacterId)
+                .map(character => (
+                  <div key={character.id}>
+                    <h3 style={{ margin: '0 0 10px 0' }}>{character.name}</h3>
+                    <p style={{ margin: '5px 0', fontSize: 12, opacity: 0.8 }}>
+                      <strong>Role:</strong> {character.role}
+                    </p>
+                    <p style={{ margin: '5px 0', fontSize: 12, opacity: 0.8 }}>
+                      <strong>Appearance:</strong> {character.appearance}
+                    </p>
+                    <p style={{ margin: '5px 0', fontSize: 12, opacity: 0.8 }}>
+                      <strong>Emotion:</strong> {character.emotion}
+                    </p>
+                    <p style={{ margin: '5px 0', fontSize: 12, opacity: 0.8 }}>
+                      <strong>Motivations:</strong> {character.motivations.join(', ')}
+                    </p>
+                    <button
+                      onClick={() => setActiveTab('chat')}
+                      style={{
+                        marginTop: 10,
+                        padding: '8px 16px',
+                        background: '#1976d2',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: 4,
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        fontWeight: 'bold'
+                      }}
+                    >
+                      Chat with {character.name}
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: '100%',
+            color: '#999',
+            fontSize: 16
+          }}
+        >
+          No scene created yet. Create a scene in the "Create" tab.
+        </div>
+      )}
+    </div>
+  );
+
+  /**
+   * Render chat tab
+   */
+  const renderChatTab = () => {
+    const selectedChar = currentScene?.characters.find(
+      c => c.id === selectedCharacterId
+    );
+
+    return (
+      <div style={{ padding: '20px', maxWidth: 600 }}>
+        {selectedChar && currentScene ? (
+          <>
+            <h2>Chat with {selectedChar.name}</h2>
+            <div
+              style={{
+                background: '#f5f5f5',
+                padding: 15,
+                borderRadius: 8,
+                marginBottom: 20,
+                minHeight: 300,
+                maxHeight: 400,
+                overflowY: 'auto'
+              }}
+            >
+              {/* Chat messages would go here */}
+              <p style={{ color: '#999', fontSize: 14 }}>
+                Chat functionality coming soon...
+              </p>
+            </div>
+            <input
+              type="text"
+              placeholder="Type your message..."
+              style={{
+                width: '100%',
+                padding: 10,
+                borderRadius: 4,
+                border: '1px solid #ddd',
+                boxSizing: 'border-box',
+                fontSize: 14
+              }}
+            />
+          </>
+        ) : (
+          <p>Please select a character to chat with.</p>
+        )}
+      </div>
+    );
   };
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#0a0a0a', fontFamily: 'Arial, sans-serif' }}>
-      {/* Header */}
-      <div style={{ 
-        background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
-        padding: '20px',
-        borderBottom: '1px solid #ff006e',
+    <div
+      style={{
         display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center'
-      }}>
-        <h1 style={{ color: '#00d9ff', margin: 0, fontSize: 28 }}>🎭 Histocy</h1>
-        <p style={{ color: '#888', margin: 0 }}>Historical Scene Recreation & AI Character Chat</p>
-      </div>
+        height: '100vh',
+        background: '#fff',
+        fontFamily: 'system-ui, -apple-system, sans-serif'
+      }}
+    >
+      {/* Sidebar */}
+      <div
+        style={{
+          width: 250,
+          background: '#f9f9f9',
+          borderRight: '1px solid #eee',
+          display: 'flex',
+          flexDirection: 'column'
+        }}
+      >
+        {/* Logo */}
+        <div style={{ padding: '20px', borderBottom: '1px solid #eee' }}>
+          <h1 style={{ margin: 0, fontSize: 24 }}>🎭 Histocy</h1>
+          <p style={{ margin: '5px 0 0 0', fontSize: 12, color: '#999' }}>
+            Historical Scene Creator
+          </p>
+        </div>
 
-      {/* Navigation Tabs */}
-      <div style={{ 
-        display: 'flex',
-        borderBottom: '1px solid #333',
-        background: '#111'
-      }}>
-        {['documents', 'scenes', 'chat'].map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab as any)}
-            style={{
-              padding: '15px 30px',
-              background: activeTab === tab ? '#ff006e' : 'transparent',
-              color: activeTab === tab ? '#fff' : '#888',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: 16,
-              fontWeight: activeTab === tab ? 'bold' : 'normal',
-              textTransform: 'capitalize'
-            }}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Content Area */}
-      <div style={{ padding: '20px', overflowY: 'auto', height: 'calc(100% - 140px)' }}>
-        {activeTab === 'documents' && (
-          <div>
-            <h2 style={{ color: '#00d9ff', marginBottom: 20 }}>📜 Historical Documents</h2>
-            
-            {/* Upload Area */}
-            <div style={{
-              border: '2px dashed #ff006e',
-              borderRadius: 10,
-              padding: 30,
-              textAlign: 'center',
-              marginBottom: 30,
-              cursor: 'pointer',
-              background: 'rgba(255, 0, 110, 0.05)'
-            }}>
-              <p style={{ color: '#fff', fontSize: 18 }}>Drop documents here or click to upload</p>
-              <input
-                type="file"
-                multiple
-                onChange={(e) => {
-                  Array.from(e.target.files || []).forEach(file => handleDocumentUpload(file));
-                }}
-                style={{ display: 'none' }}
-                id="file-input"
-              />
-              <label htmlFor="file-input" style={{ 
-                display: 'inline-block',
-                padding: '10px 20px',
-                background: '#ff006e',
-                color: '#fff',
-                borderRadius: 5,
+        {/* Tabs */}
+        <div style={{ display: 'flex', flexDirection: 'column', padding: 10 }}>
+          {(['create', 'view', 'chat'] as const).map(tab => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              style={{
+                padding: '12px 16px',
+                background: activeTab === tab ? '#1976d2' : 'transparent',
+                color: activeTab === tab ? '#fff' : '#333',
+                border: 'none',
+                borderRadius: 4,
+                textAlign: 'left',
                 cursor: 'pointer',
-                fontWeight: 'bold'
-              }}>
-                Choose Files
-              </label>
-            </div>
+                marginBottom: 5,
+                fontSize: 14,
+                fontWeight: activeTab === tab ? 'bold' : 'normal',
+                transition: 'background 0.2s'
+              }}
+            >
+              {tab === 'create' && '✨ Create'}
+              {tab === 'view' && '👁️ View'}
+              {tab === 'chat' && '💬 Chat'}
+            </button>
+          ))}
+        </div>
 
-            {/* Document List */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
-              {documents.map(doc => (
-                <div key={doc.id} style={{
-                  background: '#1a1a2e',
-                  border: '1px solid #333',
-                  borderRadius: 8,
-                  padding: 15,
-                  cursor: 'pointer'
-                }}>
-                  <h3 style={{ color: '#00d9ff', margin: '0 0 10px 0', fontSize: 16 }}>{doc.title}</h3>
-                  <p style={{ color: '#888', margin: '5px 0', fontSize: 12 }}>📅 {doc.date}</p>
-                  <button 
-                    onClick={() => generateScene(doc.id)}
-                    style={{
-                      marginTop: 10,
-                      padding: '8px 15px',
-                      background: '#ff006e',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: 5,
-                      cursor: 'pointer',
-                      fontWeight: 'bold'
-                    }}
-                  >
-                    Generate Scene ✨
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'scenes' && (
-          <div>
-            <h2 style={{ color: '#00d9ff', marginBottom: 20 }}>🎬 Generated Scenes</h2>
-            
-            {scenes.length === 0 ? (
-              <p style={{ color: '#888', textAlign: 'center', padding: '40px' }}>
-                No scenes yet. Upload a document and generate one! 🎭
-              </p>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: 20 }}>
-                {scenes.map(scene => (
-                  <div key={scene.id} style={{
-                    background: '#1a1a2e',
-                    border: '1px solid #333',
-                    borderRadius: 8,
-                    overflow: 'hidden',
-                    cursor: 'pointer',
-                    opacity: scene.status === 'generating' ? 0.6 : 1
-                  }}>
-                    {/* Video Preview */}
-                    <div style={{
-                      width: '100%',
-                      height: 200,
-                      background: '#0a0a0a',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderBottom: '1px solid #333'
-                    }}>
-                      {scene.videoUrl ? (
-                        <video src={scene.videoUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <p style={{ color: '#888' }}>
-                          {scene.status === 'generating' ? '⏳ Rendering...' : '📹 Preview'}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Scene Info */}
-                    <div style={{ padding: 15 }}>
-                      <h3 style={{ color: '#00d9ff', margin: '0 0 10px 0' }}>{scene.title}</h3>
-                      <p style={{ color: '#aaa', margin: '0 0 10px 0', fontSize: 13, lineHeight: 1.5 }}>
-                        {scene.description}
-                      </p>
-                      
-                      {/* Characters */}
-                      {scene.characters.length > 0 && (
-                        <div style={{ marginBottom: 10 }}>
-                          <p style={{ color: '#888', fontSize: 12, margin: '0 0 5px 0' }}>Characters:</p>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                            {scene.characters.map((char, idx) => (
-                              <span key={idx} style={{
-                                background: '#ff006e',
-                                color: '#fff',
-                                padding: '3px 10px',
-                                borderRadius: 15,
-                                fontSize: 12
-                              }}>
-                                {char}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Particle Effects */}
-                      {scene.particleEffects.length > 0 && (
-                        <div>
-                          <p style={{ color: '#888', fontSize: 12, margin: '0 0 5px 0' }}>Effects:</p>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                            {scene.particleEffects.map((effect, idx) => (
-                              <span key={idx} style={{
-                                background: '#00d9ff',
-                                color: '#000',
-                                padding: '3px 10px',
-                                borderRadius: 15,
-                                fontSize: 12
-                              }}>
-                                ✨ {effect}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Action Buttons */}
-                      <div style={{ marginTop: 15, display: 'flex', gap: 10 }}>
-                        <button onClick={() => setSelectedScene(scene)} style={{
-                          flex: 1,
-                          padding: '8px',
-                          background: '#ff006e',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: 5,
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: 12
-                        }}>
-                          Chat 💬
-                        </button>
-                        <button style={{
-                          flex: 1,
-                          padding: '8px',
-                          background: '#333',
-                          color: '#fff',
-                          border: '1px solid #555',
-                          borderRadius: 5,
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: 12
-                        }}>
-                          View 👁️
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+        {/* Scenes List */}
+        {scenes.length > 0 && (
+          <div style={{ padding: '10px', borderTop: '1px solid #eee', flex: 1, overflowY: 'auto' }}>
+            <p style={{ margin: '10px 0', fontSize: 12, fontWeight: 'bold', color: '#666' }}>
+              Scenes
+            </p>
+            {scenes.map(scene => (
+              <div
+                key={scene.id}
+                onClick={() => {
+                  setCurrentScene(prev => prev);
+                  setActiveTab('view');
+                }}
+                style={{
+                  padding: 10,
+                  marginBottom: 5,
+                  background: '#fff',
+                  borderRadius: 4,
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  border: '1px solid #eee',
+                  transition: 'all 0.2s'
+                }}
+                onMouseEnter={e => {
+                  (e.currentTarget as HTMLDivElement).background = '#f0f0f0';
+                }}
+              >
+                <p style={{ margin: 0, fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {scene.title}
+                </p>
+                <p style={{ margin: '3px 0 0 0', opacity: 0.7 }}>
+                  {scene.characterCount} characters
+                </p>
               </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'chat' && selectedScene && (
-          <div>
-            <h2 style={{ color: '#00d9ff', marginBottom: 20 }}>💬 Chat with {selectedScene.characters[0]}</h2>
-            <p style={{ color: '#aaa', marginBottom: 20 }}>Scene: {selectedScene.title}</p>
-            
-            {/* Chat will be implemented here */}
-            <p style={{ color: '#888', padding: '40px', textAlign: 'center' }}>Chat interface coming soon...</p>
+            ))}
           </div>
         )}
       </div>
-    </AbsoluteFill>
+
+      {/* Main Content Area */}
+      <div style={{ flex: 1, overflow: 'auto' }}>
+        {activeTab === 'create' && renderCreateTab()}
+        {activeTab === 'view' && renderViewTab()}
+        {activeTab === 'chat' && renderChatTab()}
+      </div>
+    </div>
   );
 };
 
-export default HistocyDashboard;
+export default Dashboard;
