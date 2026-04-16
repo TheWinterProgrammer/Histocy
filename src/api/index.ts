@@ -9,8 +9,10 @@ import dotenv from 'dotenv';
 import { v4 as uuidv4 } from 'uuid';
 import { SceneGenerator } from '../services/sceneGenerator';
 import { CharacterChat } from '../services/characterChat';
+import { getSceneCache } from '../services/sceneCache';
 import { createLogger } from '../utils/logger';
 import { errorHandler, catchAsync, AppError } from '../utils/errorHandler';
+import { createRateLimiter } from '../middleware/rateLimiter';
 import {
   sanitizeBody,
   validateSceneGeneration,
@@ -46,6 +48,14 @@ app.use(
   })
 );
 
+// Rate limiting middleware
+const rateLimiter = createRateLimiter({
+  windowMs: 60000, // 1 minute
+  maxRequests: 100,
+  message: 'Too many requests, please try again later'
+});
+app.use(rateLimiter);
+
 // Request ID middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
   (req as any).id = uuidv4();
@@ -76,10 +86,12 @@ app.use(sanitizeBody);
 
 const sceneGenerator = new SceneGenerator();
 const characterChat = new CharacterChat();
+const sceneCache = getSceneCache();
 
 logger.info('Services initialized', {
   sceneGenerator: 'Ready',
-  characterChat: 'Ready'
+  characterChat: 'Ready',
+  sceneCache: 'Ready'
 });
 
 // ============================================================================
@@ -123,6 +135,9 @@ app.post(
       title: title || 'Untitled Scene',
       tone: tone || 'dramatic'
     });
+
+    // Cache the generated scene
+    sceneCache.set(scene.id, scene);
 
     logger.info('Scene generated successfully', {
       sceneId: scene.id,
@@ -225,34 +240,39 @@ app.post(
 
     let chunkCount = 0;
 
-    await characterChat.chatStream({
-      sceneId,
-      characterName,
-      userMessage: message,
-      conversationHistory: conversationHistory || [],
-      onChunk: (chunk: string) => {
-        chunkCount++;
-        res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+    // Call chatStream with input and callbacks as separate arguments
+    await characterChat.chatStream(
+      {
+        sceneId,
+        characterName,
+        userMessage: message,
+        conversationHistory: conversationHistory || []
       },
-      onComplete: (metadata: any) => {
-        logger.info('Chat stream completed', {
-          characterName,
-          chunksCount: chunkCount,
-          requestId: (req as any).id
-        });
-        res.write(`data: ${JSON.stringify({ complete: true, metadata })}\n\n`);
-        res.end();
-      },
-      onError: (error: string) => {
-        logger.warn('Chat stream error', {
-          error,
-          characterName,
-          requestId: (req as any).id
-        });
-        res.write(`data: ${JSON.stringify({ error })}\n\n`);
-        res.end();
+      {
+        onChunk: (chunk: string) => {
+          chunkCount++;
+          res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+        },
+        onComplete: (metadata: any) => {
+          logger.info('Chat stream completed', {
+            characterName,
+            chunksCount: chunkCount,
+            requestId: (req as any).id
+          });
+          res.write(`data: ${JSON.stringify({ complete: true, metadata })}\n\n`);
+          res.end();
+        },
+        onError: (error: string) => {
+          logger.warn('Chat stream error', {
+            error,
+            characterName,
+            requestId: (req as any).id
+          });
+          res.write(`data: ${JSON.stringify({ error })}\n\n`);
+          res.end();
+        }
       }
-    });
+    );
   })
 );
 

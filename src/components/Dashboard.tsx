@@ -378,7 +378,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   transition: 'all 0.2s'
                 }}
                 onMouseEnter={e => {
-                  (e.currentTarget as HTMLDivElement).background = '#f0f0f0';
+                  (e.currentTarget as HTMLDivElement).style.background = '#f0f0f0';
                 }}
               >
                 <p style={{ margin: 0, fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }}>
