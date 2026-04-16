@@ -13,6 +13,7 @@ import { getSceneCache } from '../services/sceneCache';
 import { createLogger } from '../utils/logger';
 import { errorHandler, catchAsync, AppError } from '../utils/errorHandler';
 import { createRateLimiter } from '../middleware/rateLimiter';
+import { sendSuccess, sendError, createResponse } from '../utils/apiResponse';
 import {
   sanitizeBody,
   validateSceneGeneration,
@@ -102,12 +103,15 @@ logger.info('Services initialized', {
  * Health check endpoint
  */
 app.get('/health', (req: Request, res: Response) => {
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    requestId: (req as any).id
-  });
+  return createResponse()
+    .status(200)
+    .data({
+      status: 'ok',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString()
+    })
+    .requestId((req as any).id)
+    .send(res);
 });
 
 // ============================================================================
@@ -145,11 +149,15 @@ app.post(
       requestId: (req as any).id
     });
 
-    res.status(201).json({
-      success: true,
-      scene,
-      requestId: (req as any).id
-    });
+    return createResponse()
+      .status(201)
+      .data({
+        scene,
+        cached: true,
+        cacheExpiration: '1 hour'
+      })
+      .requestId((req as any).id)
+      .send(res);
   })
 );
 
@@ -170,13 +178,17 @@ app.post(
     });
 
     // In production, this would queue a background job
-    res.status(202).json({
-      success: true,
-      message: 'Video generation queued',
-      sceneId,
-      estimatedDuration: `${duration || 30} seconds`,
-      requestId: (req as any).id
-    });
+    return createResponse()
+      .status(202)
+      .data({
+        message: 'Video generation queued',
+        sceneId,
+        duration: duration || 30,
+        estimatedDuration: `${duration || 30} seconds`,
+        status: 'queued'
+      })
+      .requestId((req as any).id)
+      .send(res);
   })
 );
 
@@ -208,12 +220,15 @@ app.post(
       conversationHistory: conversationHistory || []
     });
 
-    res.json({
-      success: true,
-      characterResponse: response.message,
-      metadata: response.metadata,
-      requestId: (req as any).id
-    });
+    return createResponse()
+      .status(200)
+      .data({
+        id: response.id,
+        characterResponse: response.message,
+        metadata: response.metadata
+      })
+      .requestId((req as any).id)
+      .send(res);
   })
 );
 
@@ -291,14 +306,16 @@ app.get('/api/chat/history/:sceneId/:characterName', (req: Request, res: Respons
 
   const history = characterChat.getHistory(sceneId, characterName);
 
-  res.json({
-    success: true,
-    sceneId,
-    characterName,
-    history,
-    messageCount: history.length,
-    requestId: (req as any).id
-  });
+  return createResponse()
+    .status(200)
+    .data({
+      sceneId,
+      characterName,
+      history,
+      messageCount: history.length
+    })
+    .requestId((req as any).id)
+    .send(res);
 });
 
 /**
@@ -318,11 +335,15 @@ app.delete(
 
     characterChat.clearHistory(sceneId, characterName);
 
-    res.json({
-      success: true,
-      message: `History cleared for ${characterName}`,
-      requestId: (req as any).id
-    });
+    return createResponse()
+      .status(200)
+      .data({
+        message: `History cleared for ${characterName}`,
+        sceneId,
+        characterName
+      })
+      .requestId((req as any).id)
+      .send(res);
   })
 );
 
@@ -337,22 +358,26 @@ app.use('/public', express.static('public'));
 // ============================================================================
 
 app.get('/', (req: Request, res: Response) => {
-  res.json({
-    name: 'Histocy API',
-    version: '0.1.0',
-    description: 'AI Historical Scene Recreation & Character Chat',
-    endpoints: {
-      health: 'GET /health',
-      sceneGeneration: 'POST /api/scenes/generate',
-      videoGeneration: 'POST /api/scenes/generate-video',
-      chat: 'POST /api/chat',
-      chatStream: 'POST /api/chat/stream',
-      chatHistory: 'GET /api/chat/history/:sceneId/:characterName',
-      clearHistory: 'DELETE /api/chat/history/:sceneId/:characterName'
-    },
-    documentation: 'https://github.com/TheWinterProgrammer/Histocy',
-    requestId: (req as any).id
-  });
+  return createResponse()
+    .status(200)
+    .data({
+      name: 'Histocy API',
+      version: '0.1.0',
+      description: 'AI Historical Scene Recreation & Character Chat',
+      endpoints: {
+        health: 'GET /health',
+        sceneGeneration: 'POST /api/scenes/generate',
+        videoGeneration: 'POST /api/scenes/generate-video',
+        chat: 'POST /api/chat',
+        chatStream: 'POST /api/chat/stream',
+        chatHistory: 'GET /api/chat/history/:sceneId/:characterName',
+        clearHistory: 'DELETE /api/chat/history/:sceneId/:characterName'
+      },
+      documentation: 'https://github.com/TheWinterProgrammer/Histocy',
+      openapi: '/openapi.yaml'
+    })
+    .requestId((req as any).id)
+    .send(res);
 });
 
 // ============================================================================
@@ -366,15 +391,14 @@ app.use((req: Request, res: Response) => {
     requestId: (req as any).id
   });
 
-  res.status(404).json({
-    error: {
-      code: 'NOT_FOUND',
-      message: 'Endpoint not found',
-      path: req.path,
-      method: req.method,
-      requestId: (req as any).id
-    }
-  });
+  return sendError(
+    res,
+    'NOT_FOUND',
+    'Endpoint not found',
+    404,
+    { path: req.path, method: req.method },
+    (req as any).id
+  );
 });
 
 // ============================================================================

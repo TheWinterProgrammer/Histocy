@@ -1,0 +1,490 @@
+openapi: 3.0.0
+info:
+  title: Histocy API
+  version: 0.1.0
+  description: AI Historical Scene Recreation & Character Chat
+  contact:
+    name: TheWinterProgrammer
+    url: https://github.com/TheWinterProgrammer/Histocy
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Development server
+  - url: https://api.histocy.app
+    description: Production server
+
+tags:
+  - name: Health
+    description: Server health and status
+  - name: Scenes
+    description: Historical scene generation and management
+  - name: Chat
+    description: Character conversation endpoints
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      tags:
+        - Health
+      operationId: getHealth
+      responses:
+        '200':
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+                    description: Server uptime in seconds
+                  requestId:
+                    type: string
+                    format: uuid
+
+  /api/scenes/generate:
+    post:
+      summary: Generate a historical scene from document text
+      tags:
+        - Scenes
+      operationId: generateScene
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - documentText
+              properties:
+                documentText:
+                  type: string
+                  minLength: 10
+                  maxLength: 50000
+                  description: Historical document or context text
+                title:
+                  type: string
+                  maxLength: 200
+                  description: Scene title
+                tone:
+                  type: string
+                  enum: [dramatic, documentary, narrative, poetic]
+                  description: Tone for scene generation
+      responses:
+        '201':
+          description: Scene generated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  scene:
+                    $ref: '#/components/schemas/Scene'
+                  requestId:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: External service error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/scenes/generate-video:
+    post:
+      summary: Queue video generation for a scene
+      tags:
+        - Scenes
+      operationId: generateVideo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sceneId
+              properties:
+                sceneId:
+                  type: string
+                  format: uuid
+                  description: Scene ID to generate video for
+                duration:
+                  type: integer
+                  minimum: 5
+                  maximum: 300
+                  description: Video duration in seconds
+                fps:
+                  type: integer
+                  enum: [24, 30, 60]
+                  description: Frames per second
+                resolution:
+                  type: string
+                  enum: ['1080p', '1440p', '4K']
+      responses:
+        '202':
+          description: Video generation queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  sceneId:
+                    type: string
+                    format: uuid
+                  estimatedDuration:
+                    type: string
+                  requestId:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/schemas/ErrorResponse'
+
+  /api/chat:
+    post:
+      summary: Chat with a historical character
+      tags:
+        - Chat
+      operationId: chatWithCharacter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sceneId
+                - characterName
+                - message
+              properties:
+                sceneId:
+                  type: string
+                  format: uuid
+                characterName:
+                  type: string
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                conversationHistory:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ConversationMessage'
+      responses:
+        '200':
+          description: Character response received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  characterResponse:
+                    type: string
+                  metadata:
+                    type: object
+                    properties:
+                      emotion:
+                        type: string
+                      tone:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      characterName:
+                        type: string
+                  requestId:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/schemas/ErrorResponse'
+
+  /api/chat/stream:
+    post:
+      summary: Stream character response (Server-Sent Events)
+      tags:
+        - Chat
+      operationId: chatStream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sceneId
+                - characterName
+                - message
+              properties:
+                sceneId:
+                  type: string
+                  format: uuid
+                characterName:
+                  type: string
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                conversationHistory:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ConversationMessage'
+      responses:
+        '200':
+          description: Text stream with character response
+          content:
+            text/event-stream:
+              schema:
+                type: object
+                properties:
+                  chunk:
+                    type: string
+                  complete:
+                    type: boolean
+                  metadata:
+                    type: object
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+
+  /api/chat/history/{sceneId}/{characterName}:
+    get:
+      summary: Get conversation history with a character
+      tags:
+        - Chat
+      operationId: getChatHistory
+      parameters:
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: characterName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Conversation history retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  sceneId:
+                    type: string
+                  characterName:
+                    type: string
+                  history:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConversationMessage'
+                  messageCount:
+                    type: integer
+
+    delete:
+      summary: Clear conversation history
+      tags:
+        - Chat
+      operationId: clearChatHistory
+      parameters:
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: characterName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: History cleared successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  requestId:
+                    type: string
+                    format: uuid
+
+components:
+  schemas:
+    Scene:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        setting:
+          type: object
+          properties:
+            location:
+              type: string
+            timeOfDay:
+              type: string
+            weather:
+              type: string
+            atmosphere:
+              type: string
+        characters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Character'
+        plot:
+          type: object
+          properties:
+            setup:
+              type: string
+            conflict:
+              type: string
+            resolution:
+              type: string
+        visualElements:
+          type: object
+          properties:
+            lighting:
+              type: string
+            colors:
+              type: array
+              items:
+                type: string
+            particleEffects:
+              type: array
+              items:
+                type: string
+        dialogue:
+          type: array
+          items:
+            $ref: '#/components/schemas/DialogueLine'
+        generatedAt:
+          type: string
+          format: date-time
+        tone:
+          type: string
+
+    Character:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        role:
+          type: string
+        appearance:
+          type: string
+        personality:
+          type: string
+        emotion:
+          type: string
+        motivations:
+          type: array
+          items:
+            type: string
+
+    DialogueLine:
+      type: object
+      properties:
+        characterId:
+          type: string
+          format: uuid
+        characterName:
+          type: string
+        text:
+          type: string
+        emotion:
+          type: string
+        timestamp:
+          type: number
+
+    ConversationMessage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, character]
+        characterName:
+          type: string
+        content:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        emotion:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            path:
+              type: string
+            method:
+              type: string
+            requestId:
+              type: string
+              format: uuid
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Bearer token (future implementation)
