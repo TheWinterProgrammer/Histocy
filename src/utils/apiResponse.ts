@@ -164,16 +164,16 @@ export function getOffset(page: number, limit: number): number {
  * Response builder class for fluent API
  */
 export class ResponseBuilder<T = any> {
-  private statusCode: number = 200;
-  private data: T | null = null;
-  private error: { code: string; message: string; details?: Record<string, any> } | null = null;
-  private requestId: string | null = null;
+  private _statusCode: number = 200;
+  private _data: T | null = null;
+  private _error: { code: string; message: string; details?: Record<string, any> } | null = null;
+  private _requestId: string | null = null;
 
   /**
    * Set HTTP status code
    */
   status(code: number): ResponseBuilder<T> {
-    this.statusCode = code;
+    this._statusCode = code;
     return this;
   }
 
@@ -181,8 +181,8 @@ export class ResponseBuilder<T = any> {
    * Set response data
    */
   data(data: T): ResponseBuilder<T> {
-    this.data = data;
-    this.error = null;
+    this._data = data;
+    this._error = null;
     return this;
   }
 
@@ -190,8 +190,8 @@ export class ResponseBuilder<T = any> {
    * Set error information
    */
   withError(code: string, message: string, details?: Record<string, any>): ResponseBuilder<T> {
-    this.error = { code, message, details };
-    this.data = null;
+    this._error = { code, message, details };
+    this._data = null;
     return this;
   }
 
@@ -199,7 +199,7 @@ export class ResponseBuilder<T = any> {
    * Set request ID
    */
   requestId(id: string): ResponseBuilder<T> {
-    this.requestId = id;
+    this._requestId = id;
     return this;
   }
 
@@ -207,18 +207,18 @@ export class ResponseBuilder<T = any> {
    * Send the response
    */
   send(res: Response): Response {
-    if (this.error) {
+    if (this._error) {
       return sendError(
         res,
-        this.error.code,
-        this.error.message,
-        this.statusCode,
-        this.error.details,
-        this.requestId || undefined
+        this._error.code,
+        this._error.message,
+        this._statusCode,
+        this._error.details,
+        this._requestId || undefined
       );
     }
 
-    return sendSuccess(res, this.data, this.statusCode, this.requestId || undefined);
+    return sendSuccess(res, this._data, this._statusCode, this._requestId || undefined);
   }
 }
 
