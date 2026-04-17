@@ -7,7 +7,6 @@
 import { Anthropic } from '@anthropic-ai/sdk';
 import { createLogger } from '../utils/logger';
 import { Scene, Character } from './sceneGenerator';
-import { getPromptTemplate } from './promptTemplates';
 
 const logger = createLogger('SceneEnhancer');
 
@@ -155,7 +154,6 @@ export class SceneEnhancer {
 
 Title: ${scene.title}
 Setting: ${scene.setting.location}
-Period: ${scene.setting.period}
 Description: ${scene.description}
 
 Provide notes about:
@@ -256,7 +254,6 @@ Format as JSON with structure:
     const prompt = `Generate detailed location information for this historical scene:
 
 Location: ${scene.setting.location}
-Period: ${scene.setting.period}
 Atmosphere: ${scene.setting.atmosphere}
 
 Provide accurate historical and geographical details as JSON:
@@ -294,7 +291,7 @@ Provide accurate historical and geographical details as JSON:
 
     return {
       name: scene.setting.location,
-      period: scene.setting.period,
+      period: 'Historical Period',
       geography: 'Unknown',
       climate: 'Unknown',
       architecture: 'Unknown',
@@ -326,7 +323,6 @@ Provide accurate historical and geographical details as JSON:
 Name: ${character.name}
 Role: ${character.role}
 Appearance: ${character.appearance}
-Current Backstory: ${character.backstory}
 Motivations: ${character.motivations.join(', ')}
 
 Create a more detailed, engaging backstory (2-3 sentences) that:
@@ -349,11 +345,11 @@ Return only the expanded backstory text, no JSON.`;
     });
 
     const expandedBackstory =
-      message.content[0].type === 'text' ? message.content[0].text : character.backstory;
+      message.content[0].type === 'text' ? message.content[0].text : character.personality;
 
     return {
       ...character,
-      backstory: expandedBackstory.trim()
+      personality: expandedBackstory.trim()
     };
   }
 
@@ -369,7 +365,6 @@ Return only the expanded backstory text, no JSON.`;
 
 Scene: ${scene.title}
 Location: ${scene.setting.location}
-Period: ${scene.setting.period}
 
 Character A: ${characterA.name} (${characterA.role})
 Character B: ${characterB.name} (${characterB.role})
@@ -425,7 +420,6 @@ Format as JSON array of objects:
 
 Current Title: ${scene.title}
 Location: ${scene.setting.location}
-Period: ${scene.setting.period}
 Description: ${scene.description.substring(0, 200)}
 
 Create titles that are:
