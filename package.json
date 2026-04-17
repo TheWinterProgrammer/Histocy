@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/api/index.js",
     "test": "jest",
+    "test:api": "tsx scripts/test-api.ts",
     "render": "npx remotion render"
   },
   "dependencies": {

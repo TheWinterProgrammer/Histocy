@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Histocy - Historical Scene Creator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #1e1e2e 0%, #2d2d44 100%);
+            color: #fff;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding: 40px 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            backdrop-filter: blur(10px);
+        }
+
+        h1 {
+            font-size: 3em;
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, #ff006e, #8338ec);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .subtitle {
+            font-size: 1.2em;
+            color: #aaa;
+            margin-bottom: 20px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 30px;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-5px);
+        }
+
+        .card h2 {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+            color: #ff006e;
+        }
+
+        .card p {
+            color: #bbb;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        form {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 30px;
+            backdrop-filter: blur(10px);
+            margin-bottom: 30px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #fff;
+        }
+
+        input, textarea {
+            width: 100%;
+            padding: 12px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            color: #fff;
+            font-family: inherit;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: #ff006e;
+            background: rgba(0, 0, 0, 0.5);
+            box-shadow: 0 0 0 3px rgba(255, 0, 110, 0.1);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 200px;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+        }
+
+        button {
+            background: linear-gradient(135deg, #ff006e, #8338ec);
+            color: #fff;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(255, 0, 110, 0.3);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .endpoint {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 13px;
+            border-left: 3px solid #ff006e;
+        }
+
+        .method {
+            display: inline-block;
+            padding: 4px 8px;
+            background: #ff006e;
+            border-radius: 4px;
+            font-weight: 600;
+            margin-right: 10px;
+        }
+
+        .status {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .status.success {
+            background: rgba(76, 175, 80, 0.2);
+            border: 1px solid rgba(76, 175, 80, 0.5);
+            color: #a8d5a8;
+            display: block;
+        }
+
+        .status.error {
+            background: rgba(244, 67, 54, 0.2);
+            border: 1px solid rgba(244, 67, 54, 0.5);
+            color: #ef9a9a;
+            display: block;
+        }
+
+        .status.loading {
+            background: rgba(33, 150, 243, 0.2);
+            border: 1px solid rgba(33, 150, 243, 0.5);
+            color: #90caf9;
+            display: block;
+        }
+
+        .response {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 12px;
+            display: none;
+        }
+
+        .response.visible {
+            display: block;
+        }
+
+        .highlight {
+            color: #ff006e;
+        }
+
+        footer {
+            text-align: center;
+            padding: 30px;
+            color: #666;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 60px;
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: #ff006e;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎭 Histocy</h1>
+            <p class="subtitle">AI Historical Scene Recreation & Character Chat</p>
+            <p style="color: #999; font-size: 0.9em;">Generate immersive historical scenes with Claude AI</p>
+        </header>
+
+        <div class="grid">
+            <div class="card">
+                <h2>✨ Features</h2>
+                <p>
+                    Generate historical scenes from documents, chat with historical characters, 
+                    and experience immersive narratives with AI-powered scene generation and 
+                    particle effects.
+                </p>
+                <ul style="color: #bbb; padding-left: 20px;">
+                    <li>Scene generation from historical text</li>
+                    <li>Character chat with context awareness</li>
+                    <li>Streaming responses</li>
+                    <li>3D particle effects</li>
+                    <li>Content validation</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h2>📚 Documentation</h2>
+                <p>
+                    Complete guides for developers and users:
+                </p>
+                <ul style="color: #bbb; padding-left: 20px;">
+                    <li><a href="/api" style="color: #ff006e; text-decoration: none;">API Endpoints →</a></li>
+                    <li><a href="/openapi.yaml" style="color: #ff006e; text-decoration: none;">OpenAPI Spec →</a></li>
+                    <li>Architecture Docs (see repository)</li>
+                    <li>Development Guide (see repository)</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h2>🚀 Quick Start</h2>
+                <p>
+                    Get started with Histocy:
+                </p>
+                <code style="color: #90caf9; display: block; margin: 10px 0; background: rgba(0, 0, 0, 0.3); padding: 10px; border-radius: 6px; font-size: 12px;">
+npm install<br>
+npm run dev
+                </code>
+                <p style="margin-top: 10px; font-size: 0.9em;">Server runs on http://localhost:3000</p>
+            </div>
+        </div>
+
+        <form id="sceneForm">
+            <h2 style="margin-bottom: 20px;">Create a Historical Scene</h2>
+            
+            <div class="form-group">
+                <label for="title">Scene Title</label>
+                <input 
+                    type="text" 
+                    id="title" 
+                    name="title" 
+                    placeholder="e.g., The Fall of Rome, The French Revolution"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="document">Historical Document or Description</label>
+                <textarea 
+                    id="document" 
+                    name="document" 
+                    placeholder="Paste historical text, journal entries, or descriptions of the period..."
+                    required
+                ></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="tone">Tone (optional)</label>
+                <input 
+                    type="text" 
+                    id="tone" 
+                    name="tone" 
+                    placeholder="dramatic, suspenseful, melancholic, triumphant"
+                    value="dramatic"
+                >
+            </div>
+
+            <button type="submit" id="submitBtn">
+                <span id="btnText">✨ Generate Scene</span>
+            </button>
+
+            <div id="status" class="status"></div>
+            <div id="response" class="response"></div>
+        </form>
+
+        <div style="margin-top: 40px;">
+            <h2 style="margin-bottom: 20px;">API Endpoints</h2>
+            
+            <div class="endpoint">
+                <span class="method">POST</span> 
+                <span class="highlight">/api/scenes/generate</span>
+                <p style="margin-top: 8px; color: #aaa;">Generate a historical scene from document text</p>
+            </div>
+
+            <div class="endpoint">
+                <span class="method">POST</span> 
+                <span class="highlight">/api/chat</span>
+                <p style="margin-top: 8px; color: #aaa;">Chat with a character from a scene</p>
+            </div>
+
+            <div class="endpoint">
+                <span class="method">POST</span> 
+                <span class="highlight">/api/chat/stream</span>
+                <p style="margin-top: 8px; color: #aaa;">Stream character responses in real-time</p>
+            </div>
+
+            <div class="endpoint">
+                <span class="method">POST</span> 
+                <span class="highlight">/api/scenes/generate-video</span>
+                <p style="margin-top: 8px; color: #aaa;">Queue video generation for a scene</p>
+            </div>
+
+            <div class="endpoint">
+                <span class="method">GET</span> 
+                <span class="highlight">/api/chat/history/:sceneId/:characterName</span>
+                <p style="margin-top: 8px; color: #aaa;">Retrieve conversation history</p>
+            </div>
+
+            <div class="endpoint">
+                <span class="method">GET</span> 
+                <span class="highlight">/health</span>
+                <p style="margin-top: 8px; color: #aaa;">Health check endpoint</p>
+            </div>
+        </div>
+
+        <footer>
+            <p>Histocy v0.1.0 • Built with Express.js, TypeScript, Claude API, and Three.js</p>
+            <p style="margin-top: 10px; color: #555;">
+                <a href="https://github.com/TheWinterProgrammer/Histocy" style="color: #ff006e; text-decoration: none;">GitHub →</a>
+            </p>
+        </footer>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000';
+        const form = document.getElementById('sceneForm');
+        const statusDiv = document.getElementById('status');
+        const responseDiv = document.getElementById('response');
+        const submitBtn = document.getElementById('submitBtn');
+        const btnText = document.getElementById('btnText');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const title = document.getElementById('title').value;
+            const documentText = document.getElementById('document').value;
+            const tone = document.getElementById('tone').value;
+
+            statusDiv.className = 'status loading';
+            statusDiv.textContent = '⏳ Generating scene...';
+            responseDiv.className = 'response';
+            submitBtn.disabled = true;
+            btnText.innerHTML = '<span class="spinner"></span>Generating...';
+
+            try {
+                const response = await fetch(`${API_URL}/api/scenes/generate`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        documentText,
+                        title,
+                        tone
+                    })
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.message || `HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = `✅ Scene generated successfully! Scene ID: <span class="highlight">${data.data.scene.id}</span>`;
+
+                responseDiv.className = 'response visible';
+                responseDiv.innerHTML = `<strong>Scene Response:</strong>\n\n${JSON.stringify(data.data.scene, null, 2)}`;
+
+                // Clear form
+                form.reset();
+                document.getElementById('tone').value = 'dramatic';
+
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.textContent = `❌ Error: ${error.message}`;
+                responseDiv.className = 'response visible';
+                responseDiv.textContent = error.stack;
+            } finally {
+                submitBtn.disabled = false;
+                btnText.textContent = '✨ Generate Scene';
+            }
+        });
+    </script>
+</body>
+</html>
