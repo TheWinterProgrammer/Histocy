@@ -1,0 +1,99 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model for authentication
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hashed with bcrypt
+  name      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  scenes        Scene[]
+  conversations Conversation[]
+
+  @@map("users")
+}
+
+// Scene model for generated historical scenes
+model Scene {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  title       String
+  description String
+  
+  // Setting as JSON to store structured data
+  setting Json // { location, timeOfDay, weather, atmosphere }
+  
+  // Characters as JSON array
+  characters Json[] // Array of Character objects
+  
+  // Plot structure
+  plot Json // { setup, conflict, resolution }
+  
+  // Visual elements
+  visualElements Json @map("visual_elements") // { lighting, colors[], particleEffects[] }
+  
+  // Dialogue as JSON array
+  dialogue Json[]
+  
+  // Metadata
+  tone        String
+  generatedAt DateTime @default(now()) @map("generated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+
+  @@index([userId])
+  @@map("scenes")
+}
+
+// Conversation model for character chat history
+model Conversation {
+  id            String   @id @default(uuid())
+  sceneId       String   @map("scene_id")
+  userId        String   @map("user_id")
+  characterName String   @map("character_name")
+  
+  // Messages as JSON array
+  messages Json[] // Array of { id, role, content, timestamp, emotion? }
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  scene Scene @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sceneId, userId, characterName])
+  @@index([sceneId])
+  @@index([userId])
+  @@index([characterName])
+  @@map("conversations")
+}
+
+// Refresh token for JWT authentication
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}

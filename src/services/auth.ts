@@ -1,446 +1,381 @@
 /**
- * Authentication Service (v0.2.0)
- * Starter framework for user authentication and authorization
- * Planned integration: JWT tokens, bcrypt hashing, session management
+ * Authentication Service
+ * Handles JWT tokens, password hashing, and user session management
  */
 
-import crypto from 'crypto';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import { v4 as uuidv4 } from 'uuid';
+import { getPrismaClient } from './database';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('Auth');
 
-/**
- * User credentials
- */
-export interface Credentials {
-  email: string;
-  password: string;
-}
+// Environment configuration with defaults
+const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
+const BCRYPT_ROUNDS = 12;
 
-/**
- * JWT payload structure
- */
-export interface JWTPayload {
-  userId: string;
+// Types
+export interface User {
+  id: string;
   email: string;
-  username: string;
-  iat: number; // Issued at
-  exp: number; // Expiration
-}
-
-/**
- * User session
- */
-export interface UserSession {
-  userId: string;
-  email: string;
-  username: string;
-  token: string;
-  expiresAt: Date;
+  name: string | null;
   createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface TokenPayload {
+  userId: string;
+  email: string;
+  iat?: number;
+  exp?: number;
 }
 
 /**
- * Password hash result
+ * Hash a password using bcrypt
  */
-export interface PasswordHash {
-  hash: string;
-  salt: string;
-  iterations: number;
+export async function hashPassword(password: string): Promise<string> {
+  try {
+    const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
+    const hash = await bcrypt.hash(password, salt);
+    return hash;
+  } catch (error) {
+    logger.error('Error hashing password', { error });
+    throw new Error('Failed to hash password');
+  }
 }
 
 /**
- * Authentication Service
- * Framework for JWT-based authentication (v0.2.0+)
- *
- * Current Status: Design/Documentation only
- * Implementation requires:
- * - jsonwebtoken library
- * - bcryptjs library
- * - PostgreSQL integration
+ * Verify a password against a hash
  */
-export class AuthService {
-  private secretKey: string;
-  private tokenExpireHours: number = 24;
-  private refreshTokenExpireDays: number = 30;
-
-  // In-memory session store (temporary for v0.1.0)
-  private sessions: Map<string, UserSession> = new Map();
-
-  constructor() {
-    this.secretKey = process.env.JWT_SECRET || 'dev-secret-key-change-in-production';
-    logger.info('AuthService initialized');
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  try {
+    const isValid = await bcrypt.compare(password, hash);
+    return isValid;
+  } catch (error) {
+    logger.error('Error verifying password', { error });
+    return false;
   }
+}
 
-  /**
-   * Register a new user
-   * Implementation planned for v0.2.0
-   *
-   * Steps:
-   * 1. Validate email format
-   * 2. Check if user exists in database
-   * 3. Hash password with bcrypt
-   * 4. Create user record in database
-   * 5. Return success with user ID
-   */
-  async register(email: string, username: string, password: string): Promise<string> {
-    logger.info('User registration requested', { email, username });
-
-    // Validation
-    if (!this.isValidEmail(email)) {
-      throw new Error('Invalid email format');
-    }
-
-    if (!this.isValidPassword(password)) {
-      throw new Error('Password must be at least 8 characters');
-    }
-
-    if (!username || username.length < 3) {
-      throw new Error('Username must be at least 3 characters');
-    }
-
-    // TODO: Check if user already exists
-    // const existingUser = await db.users.findOne({ email });
-    // if (existingUser) {
-    //   throw new Error('Email already registered');
-    // }
-
-    // TODO: Hash password
-    // const passwordHash = await this.hashPassword(password);
-
-    // TODO: Create user in database
-    // const user = await db.users.create({
-    //   email,
-    //   username,
-    //   passwordHash: passwordHash.hash,
-    //   salt: passwordHash.salt
-    // });
-
-    logger.info('User registered successfully', { userId: 'user-id-here' });
-
-    return 'user-id-here'; // TODO: Replace with actual user ID
+/**
+ * Generate JWT access token
+ */
+export function generateAccessToken(userId: string, email: string): string {
+  const payload: TokenPayload = { userId, email };
+  
+  try {
+    const token = jwt.sign(payload, JWT_SECRET, {
+      expiresIn: JWT_EXPIRES_IN,
+      issuer: 'histocy-api',
+      audience: 'histocy-client',
+    });
+    return token;
+  } catch (error) {
+    logger.error('Error generating access token', { error });
+    throw new Error('Failed to generate access token');
   }
+}
 
-  /**
-   * Authenticate user and return token
-   * Implementation planned for v0.2.0
-   *
-   * Steps:
-   * 1. Find user by email
-   * 2. Verify password hash
-   * 3. Generate JWT token
-   * 4. Store session
-   * 5. Return token and user info
-   */
-  async login(credentials: Credentials): Promise<UserSession> {
-    const { email, password } = credentials;
+/**
+ * Generate refresh token (stored in database)
+ */
+export async function generateRefreshToken(userId: string): Promise<string> {
+  const prisma = getPrismaClient();
+  const token = uuidv4();
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
 
-    logger.info('User login attempted', { email });
-
-    // TODO: Find user in database
-    // const user = await db.users.findOne({ email });
-    // if (!user) {
-    //   throw new Error('Invalid email or password');
-    // }
-
-    // TODO: Verify password
-    // const isValid = await this.verifyPassword(password, user.passwordHash, user.salt);
-    // if (!isValid) {
-    //   throw new Error('Invalid email or password');
-    // }
-
-    // TODO: Generate JWT token
-    // const token = this.generateToken({
-    //   userId: user.id,
-    //   email: user.email,
-    //   username: user.username
-    // });
-
-    const mockSession: UserSession = {
-      userId: 'user-id-here',
-      email,
-      username: 'mock-user',
-      token: 'mock-token',
-      expiresAt: new Date(Date.now() + this.tokenExpireHours * 60 * 60 * 1000),
-      createdAt: new Date()
-    };
-
-    // TODO: Store session in database
-    this.sessions.set(mockSession.token, mockSession);
-
-    logger.info('User logged in successfully', { userId: mockSession.userId });
-
-    return mockSession;
+  try {
+    await prisma.refreshToken.create({
+      data: {
+        token,
+        userId,
+        expiresAt,
+      },
+    });
+    return token;
+  } catch (error) {
+    logger.error('Error generating refresh token', { error });
+    throw new Error('Failed to generate refresh token');
   }
+}
 
-  /**
-   * Verify JWT token
-   * Implementation planned for v0.2.0
-   */
-  async verifyToken(token: string): Promise<JWTPayload> {
-    logger.debug('Token verification requested');
-
-    // TODO: Implement JWT verification
-    // const decoded = jwt.verify(token, this.secretKey);
-    // return decoded as JWTPayload;
-
-    // Mock implementation
-    const session = this.sessions.get(token);
-    if (!session) {
-      throw new Error('Invalid token');
-    }
-
-    if (session.expiresAt < new Date()) {
-      this.sessions.delete(token);
+/**
+ * Verify JWT access token
+ */
+export function verifyAccessToken(token: string): TokenPayload {
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      issuer: 'histocy-api',
+      audience: 'histocy-client',
+    }) as TokenPayload;
+    return decoded;
+  } catch (error) {
+    if (error instanceof jwt.TokenExpiredError) {
       throw new Error('Token expired');
     }
+    if (error instanceof jwt.JsonWebTokenError) {
+      throw new Error('Invalid token');
+    }
+    throw new Error('Token verification failed');
+  }
+}
+
+/**
+ * Verify refresh token from database
+ */
+export async function verifyRefreshToken(token: string): Promise<string | null> {
+  const prisma = getPrismaClient();
+
+  try {
+    const refreshToken = await prisma.refreshToken.findUnique({
+      where: { token },
+    });
+
+    if (!refreshToken) {
+      return null;
+    }
+
+    if (refreshToken.expiresAt < new Date()) {
+      // Clean up expired token
+      await prisma.refreshToken.delete({
+        where: { token },
+      });
+      return null;
+    }
+
+    return refreshToken.userId;
+  } catch (error) {
+    logger.error('Error verifying refresh token', { error });
+    return null;
+  }
+}
+
+/**
+ * Revoke refresh token
+ */
+export async function revokeRefreshToken(token: string): Promise<void> {
+  const prisma = getPrismaClient();
+
+  try {
+    await prisma.refreshToken.delete({
+      where: { token },
+    });
+    logger.info('Refresh token revoked');
+  } catch (error) {
+    logger.error('Error revoking refresh token', { error });
+  }
+}
+
+/**
+ * Revoke all refresh tokens for a user
+ */
+export async function revokeAllUserTokens(userId: string): Promise<void> {
+  const prisma = getPrismaClient();
+
+  try {
+    await prisma.refreshToken.deleteMany({
+      where: { userId },
+    });
+    logger.info('All user tokens revoked', { userId });
+  } catch (error) {
+    logger.error('Error revoking user tokens', { error, userId });
+  }
+}
+
+/**
+ * Register a new user
+ */
+export async function registerUser(
+  email: string,
+  password: string,
+  name?: string
+): Promise<{ user: User; tokens: AuthTokens }> {
+  const prisma = getPrismaClient();
+
+  try {
+    // Check if user already exists
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      throw new Error('User already exists');
+    }
+
+    // Hash password
+    const hashedPassword = await hashPassword(password);
+
+    // Create user
+    const user = await prisma.user.create({
+      data: {
+        email,
+        password: hashedPassword,
+        name: name || null,
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    // Generate tokens
+    const accessToken = generateAccessToken(user.id, user.email);
+    const refreshToken = await generateRefreshToken(user.id);
+
+    logger.info('User registered', { userId: user.id, email });
 
     return {
-      userId: session.userId,
-      email: session.email,
-      username: session.username,
-      iat: Math.floor(session.createdAt.getTime() / 1000),
-      exp: Math.floor(session.expiresAt.getTime() / 1000)
+      user,
+      tokens: {
+        accessToken,
+        refreshToken,
+      },
     };
+  } catch (error) {
+    if (error instanceof Error && error.message === 'User already exists') {
+      throw error;
+    }
+    logger.error('Error registering user', { error, email });
+    throw new Error('Failed to register user');
   }
+}
 
-  /**
-   * Refresh access token using refresh token
-   * Implementation planned for v0.2.0
-   */
-  async refreshToken(refreshToken: string): Promise<UserSession> {
-    logger.info('Token refresh requested');
+/**
+ * Login user
+ */
+export async function loginUser(
+  email: string,
+  password: string
+): Promise<{ user: User; tokens: AuthTokens }> {
+  const prisma = getPrismaClient();
 
-    // TODO: Verify refresh token
-    // TODO: Generate new access token
-    // TODO: Update session in database
+  try {
+    // Find user
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
 
-    throw new Error('Token refresh not yet implemented (v0.2.0)');
-  }
+    if (!user) {
+      throw new Error('Invalid credentials');
+    }
 
-  /**
-   * Logout user - invalidate token
-   * Implementation planned for v0.2.0
-   */
-  async logout(token: string): Promise<void> {
-    logger.info('User logout requested');
+    // Verify password
+    const isValid = await verifyPassword(password, user.password);
+    if (!isValid) {
+      throw new Error('Invalid credentials');
+    }
 
-    // TODO: Remove session from database
-    this.sessions.delete(token);
+    // Generate tokens
+    const accessToken = generateAccessToken(user.id, user.email);
+    const refreshToken = await generateRefreshToken(user.id);
 
-    logger.info('User logged out successfully');
-  }
+    logger.info('User logged in', { userId: user.id, email });
 
-  /**
-   * Hash password with bcrypt
-   * Implementation planned for v0.2.0
-   * Requires: bcryptjs package
-   */
-  private async hashPassword(password: string): Promise<PasswordHash> {
-    // TODO: Implement bcrypt hashing
-    // const salt = await bcrypt.genSalt(10);
-    // const hash = await bcrypt.hash(password, salt);
-    // return { hash, salt, iterations: 10 };
-
-    // Mock implementation
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = crypto.createHash('sha256').update(password + salt).digest('hex');
-    return { hash, salt, iterations: 10 };
-  }
-
-  /**
-   * Verify password against hash
-   * Implementation planned for v0.2.0
-   * Requires: bcryptjs package
-   */
-  private async verifyPassword(
-    password: string,
-    hash: string,
-    _salt: string
-  ): Promise<boolean> {
-    // TODO: Implement bcrypt verification
-    // return bcrypt.compare(password, hash);
-
-    // Mock implementation
-    const testHash = crypto
-      .createHash('sha256')
-      .update(password + _salt)
-      .digest('hex');
-    return testHash === hash;
-  }
-
-  /**
-   * Generate JWT token
-   * Implementation planned for v0.2.0
-   * Requires: jsonwebtoken package
-   */
-  private generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
-    // TODO: Implement JWT generation
-    // const token = jwt.sign(payload, this.secretKey, {
-    //   expiresIn: `${this.tokenExpireHours}h`
-    // });
-    // return token;
-
-    // Mock implementation
-    const data = {
-      ...payload,
-      iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + this.tokenExpireHours * 3600
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+      tokens: {
+        accessToken,
+        refreshToken,
+      },
     };
-
-    return Buffer.from(JSON.stringify(data)).toString('base64');
-  }
-
-  /**
-   * Validate email format
-   */
-  private isValidEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
-  }
-
-  /**
-   * Validate password strength
-   */
-  private isValidPassword(password: string): boolean {
-    // Minimum 8 characters
-    // TODO: Add more strict requirements:
-    // - At least one uppercase letter
-    // - At least one lowercase letter
-    // - At least one number
-    // - At least one special character
-    return password.length >= 8;
-  }
-
-  /**
-   * Generate password reset token
-   * Implementation planned for v0.2.0
-   */
-  async generatePasswordResetToken(email: string): Promise<string> {
-    logger.info('Password reset requested', { email });
-
-    // TODO: Find user by email
-    // TODO: Generate reset token
-    // TODO: Store token with expiration (1 hour)
-    // TODO: Send email with reset link
-
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    return resetToken;
-  }
-
-  /**
-   * Reset password with token
-   * Implementation planned for v0.2.0
-   */
-  async resetPassword(token: string, newPassword: string): Promise<void> {
-    logger.info('Password reset with token');
-
-    // TODO: Verify reset token is valid and not expired
-    // TODO: Hash new password
-    // TODO: Update user password in database
-    // TODO: Invalidate reset token
-
-    if (!this.isValidPassword(newPassword)) {
-      throw new Error('Password does not meet security requirements');
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Invalid credentials') {
+      throw error;
     }
+    logger.error('Error logging in user', { error, email });
+    throw new Error('Failed to login');
+  }
+}
+
+/**
+ * Get user by ID
+ */
+export async function getUserById(userId: string): Promise<User | null> {
+  const prisma = getPrismaClient();
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    return user;
+  } catch (error) {
+    logger.error('Error fetching user', { error, userId });
+    return null;
+  }
+}
+
+/**
+ * Refresh access token using refresh token
+ */
+export async function refreshAccessToken(refreshToken: string): Promise<AuthTokens> {
+  const userId = await verifyRefreshToken(refreshToken);
+  
+  if (!userId) {
+    throw new Error('Invalid or expired refresh token');
   }
 
-  /**
-   * Change password (authenticated user)
-   * Implementation planned for v0.2.0
-   */
-  async changePassword(
-    userId: string,
-    currentPassword: string,
-    newPassword: string
-  ): Promise<void> {
-    logger.info('Password change requested', { userId });
+  const prisma = getPrismaClient();
 
-    // TODO: Find user by ID
-    // TODO: Verify current password
-    // TODO: Validate new password
-    // TODO: Hash new password
-    // TODO: Update in database
-    // TODO: Invalidate all existing sessions
+  try {
+    // Revoke old refresh token
+    await revokeRefreshToken(refreshToken);
 
-    if (!this.isValidPassword(newPassword)) {
-      throw new Error('Password does not meet security requirements');
+    // Get user
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new Error('User not found');
     }
+
+    // Generate new tokens
+    const newAccessToken = generateAccessToken(user.id, user.email);
+    const newRefreshToken = await generateRefreshToken(user.id);
+
+    logger.info('Tokens refreshed', { userId });
+
+    return {
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
+    };
+  } catch (error) {
+    if (error instanceof Error) {
+      throw error;
+    }
+    logger.error('Error refreshing tokens', { error, userId });
+    throw new Error('Failed to refresh tokens');
   }
 }
 
 /**
- * Role-Based Access Control (RBAC)
- * Planned for v0.2.0+
+ * Logout user (revoke refresh token)
  */
-export enum UserRole {
-  ADMIN = 'admin',
-  MODERATOR = 'moderator',
-  USER = 'user',
-  GUEST = 'guest'
+export async function logoutUser(refreshToken: string): Promise<void> {
+  await revokeRefreshToken(refreshToken);
 }
-
-/**
- * Permission types
- */
-export enum Permission {
-  // Scene permissions
-  CREATE_SCENE = 'create:scene',
-  READ_SCENE = 'read:scene',
-  UPDATE_SCENE = 'update:scene',
-  DELETE_SCENE = 'delete:scene',
-  PUBLISH_SCENE = 'publish:scene',
-
-  // User permissions
-  READ_PROFILE = 'read:profile',
-  UPDATE_PROFILE = 'update:profile',
-  DELETE_ACCOUNT = 'delete:account',
-
-  // Admin permissions
-  MANAGE_USERS = 'manage:users',
-  MODERATE_CONTENT = 'moderate:content',
-  VIEW_ANALYTICS = 'view:analytics',
-  MANAGE_SYSTEM = 'manage:system'
-}
-
-/**
- * Role-to-permissions mapping
- * Planned for v0.2.0+
- */
-export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
-  [UserRole.ADMIN]: Object.values(Permission),
-
-  [UserRole.MODERATOR]: [
-    Permission.READ_SCENE,
-    Permission.MODERATE_CONTENT,
-    Permission.MANAGE_USERS
-  ],
-
-  [UserRole.USER]: [
-    Permission.CREATE_SCENE,
-    Permission.READ_SCENE,
-    Permission.UPDATE_SCENE,
-    Permission.DELETE_SCENE,
-    Permission.READ_PROFILE,
-    Permission.UPDATE_PROFILE
-  ],
-
-  [UserRole.GUEST]: [Permission.READ_SCENE, Permission.READ_PROFILE]
-};
-
-/**
- * Middleware factory for checking permissions
- * Planned for v0.2.0+
- */
-export function requirePermission(...permissions: Permission[]) {
-  return async (req: any, res: any, next: any) => {
-    // TODO: Extract user from JWT token
-    // TODO: Check user role
-    // TODO: Verify user has required permissions
-    // TODO: Continue if authorized, return 403 if not
-
-    next();
-  };
-}
-
-export const createAuthService = () => new AuthService();

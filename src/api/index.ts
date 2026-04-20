@@ -1,25 +1,23 @@
 /**
  * Histocy Express API Server
- * Handles scene generation, character chat, and media serving
+ * Handles scene generation, character chat, and media serving with authentication
  */
 
 import express, { Express, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { v4 as uuidv4 } from 'uuid';
-import { SceneGenerator } from '../services/sceneGenerator';
-import { CharacterChat } from '../services/characterChat';
-import { getSceneCache } from '../services/sceneCache';
 import { createLogger } from '../utils/logger';
-import { errorHandler, catchAsync, AppError } from '../utils/errorHandler';
+import { errorHandler } from '../utils/errorHandler';
 import { createRateLimiter } from '../middleware/rateLimiter';
-import { sendSuccess, sendError, createResponse } from '../utils/apiResponse';
-import {
-  sanitizeBody,
-  validateSceneGeneration,
-  validateChatRequest,
-  validateVideoGeneration
-} from '../middleware/validation';
+import { sanitizeBody } from '../middleware/validation';
+import { createResponse } from '../utils/apiResponse';
+import { checkDatabaseConnection, disconnectDatabase } from '../services/database';
+
+// Route imports
+import usersRouter from './routes/users';
+import scenesRouter from './routes/scenes';
+import chatRouter from './routes/chat';
 
 // Load environment variables
 dotenv.config();
@@ -27,6 +25,9 @@ dotenv.config();
 const app: Express = express();
 const port = process.env.PORT || 3000;
 const logger = createLogger('API');
+
+// Database initialization
+let dbReady = false;
 
 // ============================================================================
 // MIDDLEWARE
@@ -82,18 +83,22 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.use(sanitizeBody);
 
 // ============================================================================
-// SERVICE INITIALIZATION
+// DATABASE INITIALIZATION
 // ============================================================================
 
-const sceneGenerator = new SceneGenerator();
-const characterChat = new CharacterChat();
-const sceneCache = getSceneCache();
-
-logger.info('Services initialized', {
-  sceneGenerator: 'Ready',
-  characterChat: 'Ready',
-  sceneCache: 'Ready'
-});
+(async () => {
+  try {
+    const connected = await checkDatabaseConnection();
+    if (connected) {
+      dbReady = true;
+      logger.info('Database connected successfully');
+    } else {
+      logger.warn('Database connection check failed - will retry');
+    }
+  } catch (error) {
+    logger.error('Database initialization error', { error });
+  }
+})();
 
 // ============================================================================
 // ROUTES - HEALTH CHECK
@@ -107,6 +112,7 @@ app.get('/health', (req: Request, res: Response) => {
     .status(200)
     .data({
       status: 'ok',
+      database: dbReady ? 'connected' : 'connecting',
       uptime: process.uptime(),
       timestamp: new Date().toISOString()
     })
@@ -115,237 +121,13 @@ app.get('/health', (req: Request, res: Response) => {
 });
 
 // ============================================================================
-// ROUTES - SCENE GENERATION
+// ROUTES - MOUNTED ROUTERS
 // ============================================================================
 
-/**
- * POST /api/scenes/generate
- * Generate a historical scene from document text
- */
-app.post(
-  '/api/scenes/generate',
-  validateSceneGeneration,
-  catchAsync(async (req: Request, res: Response) => {
-    const { documentText, title, tone } = req.body;
-
-    logger.info('Generating scene', {
-      title: title || 'Untitled',
-      textLength: documentText.length,
-      requestId: (req as any).id
-    });
-
-    const scene = await sceneGenerator.generateScene({
-      text: documentText,
-      title: title || 'Untitled Scene',
-      tone: tone || 'dramatic'
-    });
-
-    // Cache the generated scene
-    sceneCache.set(scene.id, scene);
-
-    logger.info('Scene generated successfully', {
-      sceneId: scene.id,
-      characterCount: scene.characters.length,
-      requestId: (req as any).id
-    });
-
-    return createResponse()
-      .status(201)
-      .data({
-        scene,
-        cached: true,
-        cacheExpiration: '1 hour'
-      })
-      .requestId((req as any).id)
-      .send(res);
-  })
-);
-
-/**
- * POST /api/scenes/generate-video
- * Generate a Remotion video for a scene
- */
-app.post(
-  '/api/scenes/generate-video',
-  validateVideoGeneration,
-  catchAsync(async (req: Request, res: Response) => {
-    const { sceneId, duration } = req.body;
-
-    logger.info('Queueing video generation', {
-      sceneId,
-      duration: duration || 30,
-      requestId: (req as any).id
-    });
-
-    // In production, this would queue a background job
-    return createResponse()
-      .status(202)
-      .data({
-        message: 'Video generation queued',
-        sceneId,
-        duration: duration || 30,
-        estimatedDuration: `${duration || 30} seconds`,
-        status: 'queued'
-      })
-      .requestId((req as any).id)
-      .send(res);
-  })
-);
-
-// ============================================================================
-// ROUTES - CHARACTER CHAT
-// ============================================================================
-
-/**
- * POST /api/chat
- * Chat with a character from a historical scene
- */
-app.post(
-  '/api/chat',
-  validateChatRequest,
-  catchAsync(async (req: Request, res: Response) => {
-    const { sceneId, characterName, message, conversationHistory } = req.body;
-
-    logger.info('Processing chat message', {
-      sceneId,
-      characterName,
-      messageLength: message.length,
-      requestId: (req as any).id
-    });
-
-    const response = await characterChat.chat({
-      sceneId,
-      characterName,
-      userMessage: message,
-      conversationHistory: conversationHistory || []
-    });
-
-    return createResponse()
-      .status(200)
-      .data({
-        id: response.id,
-        characterResponse: response.message,
-        metadata: response.metadata
-      })
-      .requestId((req as any).id)
-      .send(res);
-  })
-);
-
-/**
- * POST /api/chat/stream
- * Stream character chat response (SSE)
- */
-app.post(
-  '/api/chat/stream',
-  validateChatRequest,
-  catchAsync(async (req: Request, res: Response) => {
-    const { sceneId, characterName, message, conversationHistory } = req.body;
-
-    logger.info('Starting chat stream', {
-      sceneId,
-      characterName,
-      requestId: (req as any).id
-    });
-
-    // Set SSE headers
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-
-    let chunkCount = 0;
-
-    // Call chatStream with input and callbacks as separate arguments
-    await characterChat.chatStream(
-      {
-        sceneId,
-        characterName,
-        userMessage: message,
-        conversationHistory: conversationHistory || []
-      },
-      {
-        onChunk: (chunk: string) => {
-          chunkCount++;
-          res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
-        },
-        onComplete: (metadata: any) => {
-          logger.info('Chat stream completed', {
-            characterName,
-            chunksCount: chunkCount,
-            requestId: (req as any).id
-          });
-          res.write(`data: ${JSON.stringify({ complete: true, metadata })}\n\n`);
-          res.end();
-        },
-        onError: (error: string) => {
-          logger.warn('Chat stream error', {
-            error,
-            characterName,
-            requestId: (req as any).id
-          });
-          res.write(`data: ${JSON.stringify({ error })}\n\n`);
-          res.end();
-        }
-      }
-    );
-  })
-);
-
-/**
- * GET /api/chat/history/:sceneId/:characterName
- * Get conversation history for a character
- */
-app.get('/api/chat/history/:sceneId/:characterName', (req: Request, res: Response) => {
-  const { sceneId, characterName } = req.params;
-
-  logger.info('Fetching chat history', {
-    sceneId,
-    characterName,
-    requestId: (req as any).id
-  });
-
-  const history = characterChat.getHistory(sceneId, characterName);
-
-  return createResponse()
-    .status(200)
-    .data({
-      sceneId,
-      characterName,
-      history,
-      messageCount: history.length
-    })
-    .requestId((req as any).id)
-    .send(res);
-});
-
-/**
- * DELETE /api/chat/history/:sceneId/:characterName
- * Clear conversation history
- */
-app.delete(
-  '/api/chat/history/:sceneId/:characterName',
-  catchAsync(async (req: Request, res: Response) => {
-    const { sceneId, characterName } = req.params;
-
-    logger.info('Clearing chat history', {
-      sceneId,
-      characterName,
-      requestId: (req as any).id
-    });
-
-    characterChat.clearHistory(sceneId, characterName);
-
-    return createResponse()
-      .status(200)
-      .data({
-        message: `History cleared for ${characterName}`,
-        sceneId,
-        characterName
-      })
-      .requestId((req as any).id)
-      .send(res);
-  })
-);
+// Mount route handlers
+app.use('/api/users', usersRouter);
+app.use('/api/scenes', scenesRouter);
+app.use('/api/chat', chatRouter);
 
 // ============================================================================
 // ROUTES - STATIC ASSETS
